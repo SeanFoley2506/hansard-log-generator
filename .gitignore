@@ -1,1 +1,18 @@
-﻿ .venv/
+﻿# Virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# macOS system files
+.DS_Store
+
+# Generated documents
+output/
+
+# Internal Hansard reference templates
+templates/
+
+# Temporary Word files
+~$*.docx

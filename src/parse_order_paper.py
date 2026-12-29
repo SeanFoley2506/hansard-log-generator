@@ -178,41 +178,46 @@ def extract_relevant_documents(paragraphs, start_index):
     return documents
 
 
-if len(sys.argv) > 1:
-    source = sys.argv[1]
-else:
-    source = "samples/orderpaper.html"
+def main():
+    
+    if len(sys.argv) > 1:
+        source = sys.argv[1]
+    else:
+        source = "samples/orderpaper.html"
 
-if source.startswith(("https://", "http://")):
-    html = fetch_html(source)
-else:
-    html_path = Path(source)
-    html = html_path.read_text(encoding="utf-8")
+    if source.startswith(("https://", "http://")):
+        html = fetch_html(source)
+    else:
+        html_path = Path(source)
+        html = html_path.read_text(encoding="utf-8")
 
-sitting_date = extract_sitting_date(html)
-print("Sitting Date:", sitting_date.strftime("%A %d %B %Y"))
+    sitting_date = extract_sitting_date(html)
+    print("Sitting Date:", sitting_date.strftime("%A %d %B %Y"))
 
-paragraphs = extract_westminster_hall_paragraphs(html)
+    paragraphs = extract_westminster_hall_paragraphs(html)
 
-debates = parse_debates(paragraphs)
+    debates = parse_debates(paragraphs)
 
-for debate in debates:
-    print()
-    print("Time:", debate.time)
-    print("Motion:", debate.motion)
-    print("Mover:", debate.mover)
+    for debate in debates:
+        print()
+        print("Time:", debate.time)
+        print("Motion:", debate.motion)
+        print("Mover:", debate.mover)
 
-    print("Motion Links:")
-    for hyperlink in debate.motion_links:
-        print("  Link text:", hyperlink.text)
-        print("  URL:", hyperlink.url)
+        print("Motion Links:")
+        for hyperlink in debate.motion_links:
+            print("  Link text:", hyperlink.text)
+            print("  URL:", hyperlink.url)
 
-    print("Relevant Documents:")
-    for document in debate.relevant_documents:
-        print(" ", document.text)
+        print("Relevant Documents:")
+        for document in debate.relevant_documents:
+            print(" ", document.text)
 
-        for hyperlink in document.hyperlinks:
-            print("    Link text:", hyperlink.text)
-            print("    URL:", hyperlink.url)
+            for hyperlink in document.hyperlinks:
+                print("    Link text:", hyperlink.text)
+                print("    URL:", hyperlink.url)
 
-    print("Backbench Business:", debate.backbench_business)
+        print("Backbench Business:", debate.backbench_business)
+
+if __name__ == "__main__":
+    main()
