@@ -6,12 +6,27 @@ from datetime import datetime
 import sys
 import requests
 
+TIME_RE = re.compile(r"^\d{1,2}\.\d{2}(am|pm)$", re.IGNORECASE)
+
+@dataclass
+class Hyperlink:
+    text: str
+    url: str
+
+
+@dataclass
+class OrderPaperParagraph:
+    text: str
+    hyperlinks: list[Hyperlink] = field(default_factory=list)
+
+
 @dataclass
 class Debate:
     time: str
     motion: str
     mover: str
-    relevant_documents: list[str] = field(default_factory=list)
+    motion_links: list[Hyperlink] = field(default_factory=list)
+    relevant_documents: list[OrderPaperParagraph] = field(default_factory=list)
     backbench_business: bool = False
 
 
@@ -55,7 +70,7 @@ def clean_text(text: str):
     return text
 
 
-def extract_westminster_hall_text(html: str):
+def extract_westminster_hall_paragraphs(html: str):
     soup = BeautifulSoup(html, "html.parser")
 
     heading = soup.find(
@@ -67,10 +82,10 @@ def extract_westminster_hall_text(html: str):
     if heading is None:
         return []
 
-    lines = []
+    paragraphs = []
 
     for element in heading.find_all_next():
-        if element.name in ("h2", "h3") and element is not heading:
+        if element.name in ("h2", "h3"):
             break
 
         if element.name != "p":
@@ -78,41 +93,67 @@ def extract_westminster_hall_text(html: str):
 
         text = element.get_text(" ", strip=True)
         text = clean_text(text)
-        
-        if text:
-            lines.append(text)
 
-    return lines
+        if not text:
+            continue
+
+        hyperlinks = []
+
+        for link in element.find_all("a", href=True):
+            hyperlink = Hyperlink(
+                text=link.get_text(" ", strip=True),
+                url=link["href"],
+            )
+
+            hyperlinks.append(hyperlink)
+
+        paragraph = OrderPaperParagraph(
+            text=text,
+            hyperlinks=hyperlinks,
+        )
+
+        paragraphs.append(paragraph)
+
+    return paragraphs
 
 
-TIME_RE = re.compile(r"^\d{1,2}\.\d{2}(am|pm)$", re.IGNORECASE)
-
-
-def parse_debates(lines):
+def parse_debates(paragraphs):
     debates = []
 
-    for index, line in enumerate(lines):
+    for index, paragraph in enumerate(paragraphs):
+        line = paragraph.text
+
         if TIME_RE.match(line):
-            if index + 1 >= len(lines):
+            if index + 1 >= len(paragraphs):
                 continue
 
-            debate_line = lines[index + 1]
+            debate_paragraph = paragraphs[index + 1]
+            debate_line = debate_paragraph.text
 
             if ":" not in debate_line:
                 continue
 
             motion, mover = debate_line.rsplit(":", 1)
 
+            motion_links = [
+                hyperlink
+                for hyperlink in debate_paragraph.hyperlinks
+                if hyperlink.text and hyperlink.text in motion
+            ]
+
             debate = Debate(
                 time=line,
                 motion=motion.strip(),
                 mover=mover.strip(),
+                motion_links=motion_links
             )
 
             debates.append(debate)
 
         elif line == "Relevant Documents:" and debates:
-            debates[-1].relevant_documents = extract_relevant_documents(lines, index)
+            debates[-1].relevant_documents = extract_relevant_documents(
+                paragraphs, index
+            )
 
         elif line == "The subjects for these debates were determined by the Backbench Business Committee.":
             for debate in debates:
@@ -120,20 +161,19 @@ def parse_debates(lines):
 
     return debates
 
-def extract_relevant_documents(lines, start_index):
+def extract_relevant_documents(paragraphs, start_index):
     documents = []
 
-    for line in lines[start_index + 1:]:
+    for paragraph in paragraphs[start_index + 1:]:
+        line = paragraph.text
+
         if TIME_RE.match(line):
             break
 
         if line == "Notes:":
             break
 
-        if line.startswith("Relevant Documents:"):
-            continue
-
-        documents.append(line)
+        documents.append(paragraph)
 
     return documents
 
@@ -152,14 +192,27 @@ else:
 sitting_date = extract_sitting_date(html)
 print("Sitting Date:", sitting_date.strftime("%A %d %B %Y"))
 
-lines = extract_westminster_hall_text(html)
+paragraphs = extract_westminster_hall_paragraphs(html)
 
-debates = parse_debates(lines)
+debates = parse_debates(paragraphs)
 
 for debate in debates:
     print()
     print("Time:", debate.time)
     print("Motion:", debate.motion)
     print("Mover:", debate.mover)
-    print("Relevant Documents:", debate.relevant_documents)
+
+    print("Motion Links:")
+    for hyperlink in debate.motion_links:
+        print("  Link text:", hyperlink.text)
+        print("  URL:", hyperlink.url)
+
+    print("Relevant Documents:")
+    for document in debate.relevant_documents:
+        print(" ", document.text)
+
+        for hyperlink in document.hyperlinks:
+            print("    Link text:", hyperlink.text)
+            print("    URL:", hyperlink.url)
+
     print("Backbench Business:", debate.backbench_business)
