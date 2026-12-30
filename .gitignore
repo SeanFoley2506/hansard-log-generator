@@ -16,3 +16,6 @@ templates/
 
 # Temporary Word files
 ~$*.docx
+
+# Pytest
+.pytest_cache/

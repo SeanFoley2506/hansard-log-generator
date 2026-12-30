@@ -603,7 +603,8 @@ def generate_session(
     sitting_date,
     debates,
     session="full",
-    statements=()
+    statements=(),
+    output_dir="output"
 ):
     document = create_document()
 
@@ -702,11 +703,16 @@ def generate_session(
     if session != "full":
         filename += f"_{session}"
 
-    output_path = Path("output") / f"{filename}.docx"
+    output_folder = Path(output_dir)
+    output_folder.mkdir(parents=True, exist_ok=True)
+
+    output_path = output_folder / f"{filename}.docx"
 
     document.save(output_path)
 
     print("Document saved:", output_path)
+
+    return output_path
 
 
 def main():
