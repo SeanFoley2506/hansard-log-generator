@@ -8,6 +8,8 @@ import requests
 
 TIME_RE = re.compile(r"^\d{1,2}\.\d{2}(am|pm)$", re.IGNORECASE)
 
+# Dataclasses
+
 @dataclass
 class Hyperlink:
     text: str
@@ -29,6 +31,18 @@ class Debate:
     relevant_documents: list[OrderPaperParagraph] = field(default_factory=list)
     backbench_business: bool = False
 
+
+@dataclass
+class SelectCommitteeStatement:
+    time: str
+    title: str
+    committee: str
+    member: str
+    relevant_documents: list[OrderPaperParagraph] = field(
+        default_factory=list
+    )
+
+#Actual parsing
 
 def find_westminster_hall_heading(html: str):
     soup = BeautifulSoup(html, "html.parser")
@@ -117,13 +131,50 @@ def extract_westminster_hall_paragraphs(html: str):
     return paragraphs
 
 
-def parse_debates(paragraphs):
+def parse_select_committee_statement(time, description, member):
+    pattern = (
+        r"^Select Committee Statement on (?:the )?"
+        r"(?P<committee>.+?)[’']s "
+        r"(?P<subject>.+)$"
+    )
+
+    match = re.match(pattern, description, re.IGNORECASE)
+
+    if not match:
+        raise ValueError(
+            f"Unrecognised Select Committee statement: {description}"
+        )
+
+    committee = match.group("committee")
+    subject = match.group("subject")
+
+    title = re.sub(
+        r"^(?:inquiry on|inquiry into|report on)\s+",
+        "",
+        subject,
+        flags=re.IGNORECASE
+    )
+
+    return SelectCommitteeStatement(
+        time=time,
+        title=title,
+        committee=committee,
+        member=member
+    )
+
+
+def parse_business(paragraphs):
     debates = []
+    statements = []
+
+    current_item = None
 
     for index, paragraph in enumerate(paragraphs):
         line = paragraph.text
 
         if TIME_RE.match(line):
+            current_item = None
+
             if index + 1 >= len(paragraphs):
                 continue
 
@@ -133,33 +184,55 @@ def parse_debates(paragraphs):
             if ":" not in debate_line:
                 continue
 
-            motion, mover = debate_line.rsplit(":", 1)
+            description, member = debate_line.rsplit(":", 1)
 
-            motion_links = [
-                hyperlink
-                for hyperlink in debate_paragraph.hyperlinks
-                if hyperlink.text and hyperlink.text in motion
-            ]
+            description = description.strip()
+            member = member.strip()
 
-            debate = Debate(
-                time=line,
-                motion=motion.strip(),
-                mover=mover.strip(),
-                motion_links=motion_links
-            )
+            if description.lower().startswith(
+                "select committee statement"
+            ):
+                statement = parse_select_committee_statement(
+                    line,
+                    description,
+                    member
+                )
 
-            debates.append(debate)
+                statements.append(statement)
+                current_item = statement
 
-        elif line == "Relevant Documents:" and debates:
-            debates[-1].relevant_documents = extract_relevant_documents(
-                paragraphs, index
-            )
+            else:
+                motion_links = [
+                    hyperlink
+                    for hyperlink in debate_paragraph.hyperlinks
+                    if hyperlink.text
+                    and hyperlink.text in description
+                ]
 
-        elif line == "The subjects for these debates were determined by the Backbench Business Committee.":
+                debate = Debate(
+                    time=line,
+                    motion=description,
+                    mover=member,
+                    motion_links=motion_links
+                )
+
+                debates.append(debate)
+                current_item = debate
+
+        elif line == "Relevant Documents:":
+            if current_item is not None:
+                current_item.relevant_documents = (
+                    extract_relevant_documents(paragraphs, index)
+                )
+
+        elif (
+            "The subjects for these debates were determined "
+            "by the Backbench Business Committee."
+        ) in line:
             for debate in debates:
                 debate.backbench_business = True
 
-    return debates
+    return debates, statements
 
 def extract_relevant_documents(paragraphs, start_index):
     documents = []
@@ -178,13 +251,7 @@ def extract_relevant_documents(paragraphs, start_index):
     return documents
 
 
-def main():
-    
-    if len(sys.argv) > 1:
-        source = sys.argv[1]
-    else:
-        source = "samples/orderpaper.html"
-
+def load_order_paper(source):
     if source.startswith(("https://", "http://")):
         html = fetch_html(source)
     else:
@@ -192,11 +259,31 @@ def main():
         html = html_path.read_text(encoding="utf-8")
 
     sitting_date = extract_sitting_date(html)
-    print("Sitting Date:", sitting_date.strftime("%A %d %B %Y"))
 
     paragraphs = extract_westminster_hall_paragraphs(html)
 
-    debates = parse_debates(paragraphs)
+    debates, statements = parse_business(paragraphs)
+
+    return sitting_date, debates, statements
+
+
+def main():
+    if len(sys.argv) > 1:
+        source = sys.argv[1]
+    else:
+        source = "samples/orderpaper.html"
+
+    sitting_date, debates, statements = load_order_paper(source)
+
+    print("Sitting Date:", sitting_date.strftime("%A %d %B %Y"))
+
+    for statement in statements:
+        print()
+        print("Select Committee Statement")
+        print("Time:", statement.time)
+        print("Title:", statement.title)
+        print("Committee:", statement.committee)
+        print("Member:", statement.member)
 
     for debate in debates:
         print()
