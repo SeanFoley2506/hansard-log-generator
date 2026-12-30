@@ -2,6 +2,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 import argparse
 
+import re
+from find_order_paper import find_order_paper_url
+
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor
 from docx.enum.section import WD_ORIENT
@@ -12,7 +15,7 @@ from docx.oxml.ns import qn
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.text.run import Run
 
-from parse_order_paper import load_order_paper
+from order_paper_loader import load_order_paper
 
 TIMESTAMP_RED = RGBColor(255, 0, 0)
 INSTRUCTION_GREEN = RGBColor(83, 129, 53)
@@ -722,7 +725,7 @@ def main():
 
     parser.add_argument(
         "source",
-        help="Order Paper URL or local HTML file"
+        help="Sitting date (YYYY-MM-DD), Order Paper URL or local HTML file"
     )
 
     parser.add_argument(
@@ -735,7 +738,25 @@ def main():
 
     args = parser.parse_args()
 
-    sitting_date, debates, statements = load_order_paper(args.source)
+    source = args.source
+
+    requested_date = None
+
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", source):
+        try:
+            requested_date = date.fromisoformat(source)
+            source = find_order_paper_url(requested_date)
+
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
+
+    sitting_date, debates, statements = load_order_paper(source)
+
+    if requested_date is not None and sitting_date != requested_date:
+        raise SystemExit(
+            f"Requested Order Paper for {requested_date}, "
+            f"but received Order Paper for {sitting_date}."
+        )
 
     if statements:
         if sitting_date.weekday() != 3 or len(statements) != 1:
